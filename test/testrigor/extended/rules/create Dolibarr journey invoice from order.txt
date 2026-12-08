@@ -1,0 +1,12 @@
+open url stored value "orderUrl"
+check that page contains stored value from "customerName" and stop test if fails
+click exactly "Create invoice"
+check that url contains "/compta/facture/card.php" and stop test if fails
+click "Now" to the right of "Invoice date"
+click button "Create draft"
+check that page contains stored value from "customerName" and stop test if fails
+check that page contains stored value from "e2eProductRef" and stop test if fails
+grab url and save it as "invoiceUrl"
+reload
+check that url is equal to stored value "invoiceUrl" and stop test if fails
+check that page contains "Draft" and stop test if fails

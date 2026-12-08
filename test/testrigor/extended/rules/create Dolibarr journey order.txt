@@ -1,0 +1,31 @@
+// Inputs: orderQuantity, unitPrice, salesTaxOption, lineDiscount; synthetic product fixture.
+create unique Dolibarr customer
+click "Commerce"
+click "Sales Orders"
+click "New order"
+select stored value "customerName" from "Customer"
+click "Now" to the right of "Date"
+click button "Create draft"
+check that page contains "Draft (needs to be validated)" and stop test if fails
+grab url and save it as "orderUrl"
+select stored value "e2eProductOption" from "Predefined products/services"
+select stored value "salesTaxOption" from dropdown "20%"
+click "net unit price input in the U.P. (net) column of the line editor" using ai
+type ctrl+a
+type stored value "unitPrice"
+type tab
+enter stored value "orderQuantity" into input below "Qty"
+enter stored value "lineDiscount" into input below "Disc."
+click button "Add"
+check that page contains stored value from "e2eProductRef" and stop test if fails
+click "Modify" to the right of stored value "e2eProductRef"
+check that input below "Qty" has value stored value "orderQuantity" and stop test if fails
+check that input below "U.P. (net)" has value stored value "unitPrice" and stop test if fails
+click button "Cancel"
+click exactly "Validate"
+click "Yes"
+check that page contains "Validated" and stop test if fails
+open url stored value "orderUrl"
+check that url is equal to stored value "orderUrl" and stop test if fails
+check that page contains stored value from "customerName" and stop test if fails
+check that page contains stored value from "e2eProductRef" and stop test if fails

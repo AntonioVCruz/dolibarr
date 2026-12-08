@@ -1,0 +1,7 @@
+click exactly "Validate"
+click "Yes"
+open url stored value "invoiceUrl"
+check that url is equal to stored value "invoiceUrl" and stop test if fails
+check that page contains "Not paid" and stop test if fails
+check that page contains stored value from "customerName" and stop test if fails
+check that page contains stored value from "e2eProductRef" and stop test if fails

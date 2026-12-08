@@ -1,0 +1,26 @@
+labels:
+  - dolibarr-extended-regression
+  - dolibarr-invoice-conversion
+customSteps: |
+  save value "3" as "orderQuantity"
+  save value "12.50" as "unitPrice"
+  save value "20%" as "salesTaxOption"
+  save value "10" as "lineDiscount"
+  create Dolibarr journey order
+  check that page contains "33.75" to the right of "Amount (excl. tax)" and stop test if fails
+  check that page contains "6.75" to the right of "Amount tax" and stop test if fails
+  check that page contains "40.50" to the right of "Amount (inc. tax)" and stop test if fails
+  create Dolibarr journey invoice from order
+  check that table at row containing stored value "e2eProductRef" and first column contains stored value "e2eProductRef" and stop test if fails
+  click "Modify" to the right of stored value "e2eProductRef"
+  check that input below "Qty" has value "3" and stop test if fails
+  check that input below "U.P. (net)" has value "12.50" and stop test if fails
+  check that input below "Disc." has value "10" and stop test if fails
+  click button "Cancel"
+  check that table at row containing stored value "e2eProductRef" and second column contains "20%" and stop test if fails
+  check that page contains "33.75" to the right of "Amount (excl. tax)" and stop test if fails
+  check that page contains "6.75" to the right of "Amount tax" and stop test if fails
+  check that page contains "40.50" to the right of "Amount (inc. tax)" and stop test if fails
+  open url stored value "invoiceUrl"
+  check that page contains stored value from "e2eProductRef" and stop test if fails
+  check that page contains "40.50" to the right of "Amount (inc. tax)" and stop test if fails

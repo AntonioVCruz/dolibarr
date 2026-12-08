@@ -1,5 +1,12 @@
 # Browser E2E checks
 
+Three additional [regression cases](extended/README.md) and three
+[demonstration guides](guides/README.md) each have one verified individual browser
+pass on 2026-12-08. They require extra modules and synthetic fixtures and remain
+outside the existing two-case CI globs. Their linked READMEs record the runs,
+tested profile and cleanup. Authoritative and hosted verification are recorded
+separately in the PR; no reliability streak is claimed for the expanded cases.
+
 These optional testRigor checks exercise customer and sales-order editing in the
 browser. The harness builds the checked-out Dolibarr PHP source with pinned
 PHP 8.2 Apache and MariaDB 11.4 base images.
