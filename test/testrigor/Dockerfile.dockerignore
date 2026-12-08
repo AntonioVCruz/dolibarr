@@ -1,0 +1,6 @@
+conf/conf.php
+conf/conf.php.*
+install/install.forced.php
+custom
+documents
+*.log

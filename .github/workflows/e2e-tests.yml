@@ -1,0 +1,525 @@
+---
+name: Browser E2E (manual, skips if unconfigured)
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_app_ref:
+        description: Trusted upstream develop, release tag or approved SHA; blank tests this revision
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dolibarr-testrigor-${{ vars.TESTRIGOR_SUITE_ID || 'unconfigured' }}
+  cancel-in-progress: false
+
+env:
+  DOLI_E2E_CASE_NAMES: >-
+    ["TC-01 Customer rename persists and deleted customer leaves the list",
+     "TC-02 Sales order line quantity persists after reopening"]
+  # Required owner configuration, not observed settings; this workflow does not read or replace them.
+  DOLI_E2E_SUITE_PROFILE: >-
+    {"screenWidth":1280,"screenHeight":1024,"specificationLanguage":"ENGLISH",
+     "browserLanguage":"en_US","parsingMode":"STRICT_WITH_AI_FALLBACK",
+     "useParallelCombinator":false,"maximumNumberOfPreviousClickRetries":2,
+     "aiPreferences":{"autoHealReusableRules":"DISABLED",
+     "autoHealSingleCommands":"DISABLED","autoHealValidation":"DISABLED"}}
+
+jobs:
+  application-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      app_ref: ${{ steps.policy.outputs.app_ref }}
+    steps:
+      - name: Validate application ref before checkout or secret access
+        id: policy
+        env:
+          APP_REF: ${{ inputs.upstream_app_ref }}
+          APPROVED_SHAS: ${{ vars.TESTRIGOR_TRUSTED_APP_SHAS }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          def trusted_app_ref(value, approved):
+              if value == "":
+                  return ""
+              if value == "develop":
+                  return "refs/heads/develop"
+              if re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", value):
+                  return "refs/tags/" + value
+              known = set(approved.split())
+              if re.fullmatch(r"[0-9a-f]{40}", value) and value in known:
+                  return value
+              raise ValueError("Unsupported application ref; PR refs and unapproved SHAs are forbidden")
+
+          selected = trusted_app_ref(os.environ["APP_REF"], os.environ["APPROVED_SHAS"])
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("app_ref=" + selected + "\n")
+          PY
+
+  gates:
+    needs: application-policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check out the gate fixtures without credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check configuration, application policy and report gates offline
+        run: bash test/testrigor/scripts/install-dolibarr.sh check-gates
+
+  configuration:
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check opt-in configuration without checking out code
+        id: check
+        env:
+          TESTRIGOR_API_KEY: ${{ secrets.TESTRIGOR_CI_TOKEN }}
+          TESTRIGOR_SUITE_ID: ${{ vars.TESTRIGOR_SUITE_ID }}
+          TESTRIGOR_CASE_UUIDS: ${{ vars.TESTRIGOR_CASE_UUIDS }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import uuid
+
+          def configuration_ready(token, suite, mapping, names):
+              try:
+                  ids = json.loads(mapping)
+                  return (
+                      bool(token.strip())
+                      and bool(re.fullmatch(r"[A-Za-z0-9]{8,64}", suite))
+                      and isinstance(ids, dict) and set(ids) == set(names)
+                      and len(set(ids.values())) == len(names)
+                      and all(isinstance(v, str) and str(uuid.UUID(v)) == v for v in ids.values())
+                  )
+              except (ValueError, TypeError, AttributeError):
+                  return False
+
+          ready = configuration_ready(
+              os.environ["TESTRIGOR_API_KEY"], os.environ["TESTRIGOR_SUITE_ID"],
+              os.environ["TESTRIGOR_CASE_UUIDS"], json.loads(os.environ["DOLI_E2E_CASE_NAMES"])
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("ready=" + str(ready).lower() + "\n")
+          if not ready:
+              print("::notice::E2E skipped: configure TESTRIGOR_CI_TOKEN, TESTRIGOR_SUITE_ID and TESTRIGOR_CASE_UUIDS.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("Browser E2E: " + ("configured; execution pending" if ready else
+                            "**NOT EXECUTED** (ready=false; configuration missing or invalid)") + "\n")
+          PY
+
+  e2e:
+    needs: [application-policy, gates, configuration]
+    if: needs.configuration.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      TESTRIGOR_SUITE_ID: ${{ vars.TESTRIGOR_SUITE_ID }}
+      TESTRIGOR_CASE_UUIDS: ${{ vars.TESTRIGOR_CASE_UUIDS }}
+      DOLI_E2E_PROJECT: dolibarr-e2e-ci
+      DOLI_E2E_PORT: '18082'
+      DOLI_E2E_URL: http://127.0.0.1.sslip.io:18082/
+      DOLI_E2E_BRANCH: ${{ github.ref_name }}
+      DOLI_E2E_HARNESS_SHA: ${{ github.sha }}
+    steps:
+      - name: Check out the test harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          persist-credentials: false
+
+      - name: Set up the verified Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.15.0'
+
+      - name: Check out the application under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.application-policy.outputs.app_ref && 'Dolibarr/dolibarr' || github.repository }}
+          ref: ${{ needs.application-policy.outputs.app_ref || github.sha }}
+          path: app
+          persist-credentials: false
+
+      - name: Prepare the isolated source and pinned CLI
+        run: |
+          set -euo pipefail
+          if [[ -d app/test/testrigor ]]; then
+            diff -qr -- harness/test/testrigor app/test/testrigor
+          else
+            cp -R -- harness/test/testrigor app/test/
+          fi
+          printf 'DOLI_E2E_ENV_FILE=%s\nDOLI_E2E_RESULTS=%s\nDOLI_E2E_CASES=%s\n' \
+            "$RUNNER_TEMP/dolibarr-e2e.env" \
+            "$RUNNER_TEMP/dolibarr-e2e-results-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            "$RUNNER_TEMP/dolibarr-e2e-cases" >> "$GITHUB_ENV"
+          mkdir -- "$RUNNER_TEMP/testrigor-tools"
+          cp harness/test/testrigor/package{,-lock}.json "$RUNNER_TEMP/testrigor-tools/"
+          npm ci --prefix "$RUNNER_TEMP/testrigor-tools" --engine-strict --ignore-scripts --no-audit --no-fund
+
+      - name: Install Dolibarr from the selected source
+        working-directory: app
+        run: bash test/testrigor/scripts/install-dolibarr.sh
+
+      - name: Bind the source cases to the approved suite identities
+        working-directory: app
+        run: |
+          node <<'JS'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+          const {createRequire} = require('node:module');
+          const {execFileSync} = require('node:child_process');
+          const tools = path.join(process.env.RUNNER_TEMP, 'testrigor-tools');
+          const load = createRequire(path.join(tools, 'node_modules/@testrigor/testrigor-cli/package.json'));
+          const parser = load('./dist/util/parser.js');
+          const yaml = load('yaml');
+          const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+          (async () => {
+            const cases = await parser.parseTestCases('test/testrigor/test-cases/*.yaml');
+            const rules = await parser.parseRules('test/testrigor/rules/*.txt');
+            const ids = JSON.parse(process.env.TESTRIGOR_CASE_UUIDS);
+            const names = JSON.parse(process.env.DOLI_E2E_CASE_NAMES);
+            if (!/^[A-Za-z0-9]{8,64}$/.test(process.env.TESTRIGOR_SUITE_ID) ||
+                Object.values(ids).some(v => typeof v !== 'string' ||
+                  !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v))) {
+              throw new Error('Invalid suite or case identity configuration');
+            }
+            if (cases.length !== names.length || rules.length !== 1 ||
+                rules[0].name !== 'create unique Dolibarr customer' ||
+                Object.keys(ids).sort().join('\n') !== names.slice().sort().join('\n') ||
+                cases.map(c => c.description).sort().join('\n') !== names.slice().sort().join('\n')) {
+              throw new Error('Source case/rule scope differs from configured identities');
+            }
+            const folder = process.env.DOLI_E2E_CASES;
+            fs.mkdirSync(folder, {recursive: false});
+            for (const c of cases) {
+              if (c.testCaseUuid && c.testCaseUuid !== ids[c.description]) {
+                throw new Error('Source and configured case UUID conflict');
+              }
+              fs.writeFileSync(path.join(folder, c.description + '.yaml'), yaml.stringify({
+                customSteps: c.customSteps, labels: c.labels, testCaseUuid: ids[c.description]
+              }), {flag: 'wx'});
+            }
+            const selected = await parser.parseTestCases(path.join(folder, '*.yaml'));
+            if (new Set(selected.map(c => c.testCaseUuid)).size !== names.length) {
+              throw new Error('Duplicate execution identity');
+            }
+            const source = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+            const tree = execFileSync('git', ['rev-parse', 'HEAD:htdocs'], {encoding: 'utf8'}).trim();
+            const image = execFileSync('docker', ['inspect',
+              process.env.DOLI_E2E_PROJECT + '-web-1', '--format', '{{.Image}}'],
+              {encoding: 'utf8'}).trim();
+            const files = {};
+            for (const name of fs.readdirSync('test/testrigor', {recursive: true})) {
+              const file = path.join('test/testrigor', name);
+              if (fs.statSync(file).isFile()) files[file] = hash(fs.readFileSync(file));
+            }
+            files['.github/workflows/e2e-tests.yml'] = hash(fs.readFileSync(
+              path.join(process.env.GITHUB_WORKSPACE, 'harness/.github/workflows/e2e-tests.yml')));
+            const output = process.env.DOLI_E2E_RESULTS;
+            fs.mkdirSync(output, {recursive: false});
+            fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({
+              app_source_sha: source, app_htdocs_tree: tree, app_image: image,
+              harness_sha: process.env.DOLI_E2E_HARNESS_SHA, harness_hashes: files,
+              cli_version: '3.0.0', node_version: process.version,
+              npm_dependencies: JSON.parse(execFileSync('npm', ['ls', '--all', '--json',
+                '--prefix', tools], {encoding: 'utf8'})),
+              suite_id: process.env.TESTRIGOR_SUITE_ID, target: process.env.DOLI_E2E_URL,
+              branch: process.env.DOLI_E2E_BRANCH,
+              required_suite_profile_unverified: JSON.parse(process.env.DOLI_E2E_SUITE_PROFILE),
+              suite_profile_verification: 'NOT VERIFIED: owner must confirm actual settings; workflow does not read or replace them',
+              cases: selected.map(c => ({name: c.description, uuid: c.testCaseUuid,
+                steps_sha256: hash(c.customSteps), labels: c.labels, expected_executions: 1})),
+              rules: rules.map(r => ({name: r.name, steps_sha256: hash(r.steps), labels: r.labels})),
+              runtime_variable_names: ['e2eUsername', 'e2ePassword'],
+              raw_cli_exit: null, hosted_identity_binding: 'Requires hosted verification'
+            }, null, 2) + '\n', {flag: 'wx'});
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          JS
+
+      - name: Run and verify the selected browser cases
+        id: browser
+        working-directory: app
+        env:
+          TESTRIGOR_API_KEY: ${{ secrets.TESTRIGOR_CI_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+          import re
+          import socket
+          import subprocess
+          import tempfile
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+
+          def report_errors(xml, expected, suite, branch, commit, task, previous, code):
+              errors = []
+              if code != 0:
+                  errors.append("CLI exit missing or nonzero")
+              if not task or task == previous:
+                  errors.append("No fresh remote run identity")
+              try:
+                  tree = ET.fromstring(xml)
+                  nodes = list(tree.iter("testcase"))
+                  if tree.tag != "testsuites" or not tree.findall("testsuite"):
+                      errors.append("Missing JUnit suite structure")
+                  if len(nodes) != len(expected) or int(tree.get("tests", "-1")) != len(expected):
+                      errors.append("Execution count differs")
+                  for item in [tree] + list(tree.iter("testsuite")):
+                      if any(int(item.get(k, "0")) for k in ("failures", "errors", "skipped")):
+                          errors.append("JUnit aggregate failure/error/skip")
+                      if item.tag == "testsuite":
+                          if int(item.get("tests", "-1")) != len(list(item.iter("testcase"))):
+                              errors.append("JUnit suite count differs")
+                          if int(item.get("failures", "-1")) != 0:
+                              errors.append("Missing or nonzero suite failure count")
+                          for key, value in {"taskId": task, "testSuiteId": suite,
+                                             "branchName": branch, "commit": commit}.items():
+                              values = [v.get("value") for props in item.findall("properties")
+                                        for v in props if v.get("name") == key]
+                              if values != [value]:
+                                  errors.append("JUnit suite " + key + " differs")
+                  identities = []
+                  for node in nodes:
+                      ids = [v.get("value") for v in node.iter() if v.get("name") == "testCaseUuid"]
+                      if len(ids) != 1 or not ids[0]:
+                          errors.append("Missing or ambiguous case identity")
+                      else:
+                          identities.append(ids[0])
+                      if node.get("status") != "success" or any(node.findall(k) for k in ("failure", "error", "skipped")):
+                          errors.append("Case did not pass")
+                  if sorted(identities) != sorted(expected) or len(set(identities)) != len(expected):
+                      errors.append("Case UUID scope differs")
+              except (ET.ParseError, ValueError, TypeError):
+                  errors.append("Malformed JUnit")
+              return errors
+
+          def task_id(info, suite):
+              if not isinstance(info, dict) or not isinstance(info.get("detailsUrl"), str):
+                  return None
+              try:
+                  url = urllib.parse.urlsplit(info["detailsUrl"])
+                  found = re.fullmatch(r"/(?:test-suites|suites)/" + re.escape(suite) +
+                                       r"/runs/([A-Za-z0-9_-]+)", url.path)
+                  if (url.scheme == "https" and url.netloc == "app.testrigor.com"
+                          and not url.query and not url.fragment and found):
+                      return found.group(1)
+              except ValueError:
+                  pass
+              return None
+
+          def status_response(code, body):
+              if type(code) is not int or not isinstance(body, dict):
+                  raise ValueError("Malformed REST status response")
+              return {"status": code, "detailsUrl": body.get("detailsUrl"),
+                      "status_text": body.get("status")}
+
+          def terminal_status(info, allow_missing=False):
+              return (isinstance(info, dict) and type(info.get("status")) is int
+                      and (info["status"] in (200, 229, 230) or
+                           (allow_missing and info["status"] == 404 and not info.get("detailsUrl"))))
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          output = pathlib.Path(os.environ["DOLI_E2E_RESULTS"])
+          manifest_path = output / "manifest.json"
+          manifest = json.loads(manifest_path.read_text())
+          token = os.environ["TESTRIGOR_API_KEY"].strip()
+          if not token:
+              raise SystemExit("Missing token; no run started")
+          values = dict(line.split("=", 1) for line in
+                        pathlib.Path(os.environ["DOLI_E2E_ENV_FILE"]).read_text().splitlines() if "=" in line)
+          secrets = sorted([token, *values.values()], key=len, reverse=True)
+          def redact(text):
+              for secret in secrets:
+                  if secret:
+                      text = text.replace(secret, "[REDACTED]")
+              return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
+          def status(branch=None):
+              query = "?" + urllib.parse.urlencode({"branchName": branch}) if branch else ""
+              request = urllib.request.Request(
+                  "https://app.testrigor.com/api/v1/apps/" + manifest["suite_id"] + "/status" + query,
+                  headers={"auth-token": token, "Accept": "application/json",
+                           "User-Agent": "dolibarr-e2e-ci/1.0"})
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+                      return status_response(response.status, json.load(response))
+              except urllib.error.HTTPError as error:
+                  if branch and error.code == 404:
+                      return status_response(404, {})
+                  raise
+
+          addresses = {v[4][0] for v in socket.getaddrinfo("127.0.0.1.sslip.io", 18082,
+                                                        type=socket.SOCK_STREAM)}
+          if addresses != {"127.0.0.1"}:
+              raise SystemExit("Alias is not loopback-only; no run started")
+          before = [status(), status(manifest["branch"])]
+          (output / "status-before.json").write_text(json.dumps([
+              {"status": v.get("status"), "task_id": task_id(v, manifest["suite_id"])}
+              for v in before if isinstance(v, dict)], indent=2) + "\n")
+          if not terminal_status(before[0]) or not terminal_status(before[1], allow_missing=True):
+              raise SystemExit("Suite status is busy or unknown; no run started")
+          previous = task_id(before[1], manifest["suite_id"])
+          if before[1].get("detailsUrl") and not previous:
+              raise SystemExit("Previous run identity is malformed; no run started")
+          private = pathlib.Path(tempfile.mkdtemp(prefix="dolibarr-e2e-private-", dir=os.environ["RUNNER_TEMP"]))
+          variables = private / "variables.json"
+          raw_report = private / "junit.xml"
+          variables.write_text(json.dumps({"e2eUsername": "e2e_admin",
+                                          "e2ePassword": values["DOLI_E2E_ADMIN_PASSWORD"]}))
+          variables.chmod(0o600)
+          cli = pathlib.Path(os.environ["RUNNER_TEMP"]) / "testrigor-tools/node_modules/@testrigor/testrigor-cli/bin/run"
+          command = ["node", str(cli), "test-suite", "run", manifest["suite_id"],
+                     "--localhost", "--url", manifest["target"],
+                     "--test-cases-path", os.environ["DOLI_E2E_CASES"] + "/*.yaml",
+                     "--rules-path", "test/testrigor/rules/*.txt",
+                     "--branch", manifest["branch"], "--commit", manifest["harness_sha"],
+                     "--variables-path", str(variables), "--junit-report-save-path", str(raw_report)]
+          for case in manifest["cases"]:
+              command.extend(["--test-case-uuid", case["uuid"]])
+          child = os.environ.copy()
+          child["TESTRIGOR_API_KEY"] = token
+          child["TESTRIGOR_CLI_HOME"] = str(pathlib.Path(os.environ["RUNNER_TEMP"]) / "testrigor-cli-home")
+          for key in ("TR_BRANCH", "TR_COMMIT", "NODE_OPTIONS"):
+              child.pop(key, None)
+          manifest["started_at_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+          manifest["argv"] = command
+          manifest["previous_task_id"] = previous
+          manifest["private_runtime_directory"] = str(private)
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+          code = None
+          xml = ""
+          try:
+              with (output / "cli.log").open("w", encoding="utf-8") as log:
+                  process = subprocess.Popen(command, env=child, stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+                  for line in process.stdout:
+                      clean = redact(line)
+                      log.write(clean)
+                      log.flush()
+                      print(clean, end="", flush=True)
+                  code = process.wait()
+                  (output / "exit-code.txt").write_text(str(code) + "\n")
+              if raw_report.exists():
+                  xml = redact(raw_report.read_text(encoding="utf-8"))
+                  (output / "junit.xml").write_text(xml, encoding="utf-8")
+          finally:
+              variables.unlink(missing_ok=True)
+              raw_report.unlink(missing_ok=True)
+              private.rmdir()
+          after = status(manifest["branch"])
+          task = task_id(after, manifest["suite_id"])
+          (output / "status-after.json").write_text(json.dumps({
+              "status": after.get("status"), "detailsUrl": after.get("detailsUrl") if task else None,
+              "task_id": task}, indent=2) + "\n")
+          errors = report_errors(xml, [v["uuid"] for v in manifest["cases"]],
+                                 manifest["suite_id"], manifest["branch"], manifest["harness_sha"],
+                                 task, previous, code)
+          if after.get("status") != 200:
+              errors.append("Remote final status is not passed")
+          manifest.update(raw_cli_exit=code, task_id=task, remote_status=after.get("status"),
+                          report_verified=not errors, verification_errors=errors,
+                          hosted_identity_binding="Report UUIDs match prepared cases" if not errors else "Unverified",
+                          flow_warning_review="Inspect linked run before claiming reliability")
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+          print("Report verified: " + str(not errors).lower())
+          raise SystemExit(code if code and code > 0 else (1 if errors else 0))
+          PY
+
+      - name: Collect redacted failure diagnostics
+        if: always()
+        env:
+          TESTRIGOR_API_KEY: ${{ secrets.TESTRIGOR_CI_TOKEN }}
+          BROWSER_OUTCOME: ${{ steps.browser.outcome }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / (
+              "dolibarr-e2e-results-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"])
+          output.mkdir(exist_ok=True)
+          env_file = pathlib.Path(os.environ["RUNNER_TEMP"]) / "dolibarr-e2e.env"
+          secrets = [os.environ.get("TESTRIGOR_API_KEY", "").strip()]
+          if env_file.exists():
+              secrets += [v.split("=", 1)[1] for v in env_file.read_text().splitlines() if "=" in v]
+          if os.environ.get("BROWSER_OUTCOME") != "success":
+              text = ""
+              for service in ("web", "db"):
+                  result = subprocess.run(["docker", "logs", "--tail", "100",
+                                           os.environ["DOLI_E2E_PROJECT"] + "-" + service + "-1"],
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  text += service + "\n" + result.stdout + "\n"
+              for secret in sorted(secrets, key=len, reverse=True):
+                  if secret:
+                      text = text.replace(secret, "[REDACTED]")
+              (output / "container-failure.log").write_text(text, encoding="utf-8")
+          PY
+
+      - name: Remove the disposable deployment and private environment
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          app = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "app"
+          env_file = pathlib.Path(os.environ["RUNNER_TEMP"]) / "dolibarr-e2e.env"
+          try:
+              if env_file.exists() and (app / "test/testrigor/compose.yaml").exists():
+                  child = os.environ.copy()
+                  child["DOLI_E2E_SOURCE_REVISION"] = subprocess.check_output(
+                      ["git", "-C", str(app), "rev-parse", "HEAD"], text=True).strip()
+                  subprocess.run(["docker", "compose", "--project-name", os.environ["DOLI_E2E_PROJECT"],
+                                  "--env-file", str(env_file), "-f", str(app / "test/testrigor/compose.yaml"),
+                                  "down", "--volumes"], env=child, check=True)
+          finally:
+              env_file.unlink(missing_ok=True)
+              output = pathlib.Path(os.environ["RUNNER_TEMP"]) / (
+                  "dolibarr-e2e-results-" + os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"])
+              manifest_path = output / "manifest.json"
+              if manifest_path.exists():
+                  import json
+                  try:
+                      private_name = json.loads(manifest_path.read_text()).get("private_runtime_directory")
+                  except ValueError:
+                      private_name = None
+                  if private_name:
+                      private = pathlib.Path(private_name)
+                      if (private.parent.resolve() == pathlib.Path(os.environ["RUNNER_TEMP"]).resolve()
+                              and private.name.startswith("dolibarr-e2e-private-")):
+                          for name in ("variables.json", "junit.xml"):
+                              (private / name).unlink(missing_ok=True)
+                          if private.exists():
+                              private.rmdir()
+          PY
+
+      - name: Upload the run evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dolibarr-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dolibarr-e2e-results-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 7

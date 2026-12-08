@@ -1,0 +1,12 @@
+{
+  "name": "dolibarr-browser-e2e-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned tools for the optional Dolibarr browser checks",
+  "engines": {
+    "node": "^22.12.0 || >=24.0.0"
+  },
+  "dependencies": {
+    "@testrigor/testrigor-cli": "3.0.0"
+  }
+}

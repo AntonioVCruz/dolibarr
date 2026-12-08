@@ -1,0 +1,27 @@
+labels:
+  - dolibarr-extended-regression
+  - dolibarr-partial-payment
+customSteps: |
+  save value "1" as "orderQuantity"
+  save value "100.00" as "unitPrice"
+  save value "0%" as "salesTaxOption"
+  save value "0" as "lineDiscount"
+  create Dolibarr journey order
+  create Dolibarr journey invoice from order
+  check that page contains "100.00" to the right of "Amount (excl. tax)" and stop test if fails
+  validate Dolibarr journey invoice
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "100.00" and stop test if fails
+  save value "40.00" as "paymentAmount"
+  record Dolibarr journey payment
+  save string with parameters "${lastPaymentReference}" as "firstPaymentReference"
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "60.00" and stop test if fails
+  check that page contains "Started" and stop test if fails
+  reload
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "60.00" and stop test if fails
+  save value "60.00" as "paymentAmount"
+  record Dolibarr journey payment
+  save string with parameters "${lastPaymentReference}" as "secondPaymentReference"
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "0.00" and stop test if fails
+  check that text exactly "Paid" is visible and stop test if fails
+  check that table at row containing stored value "firstPaymentReference" and last column is equal as a number to "40" and stop test if fails
+  check that table at row containing stored value "secondPaymentReference" and last column is equal as a number to "60" and stop test if fails

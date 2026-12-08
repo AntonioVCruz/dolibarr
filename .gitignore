@@ -59,6 +59,7 @@ yarn.lock
 
 #package-lock
 package-lock.json
+!/test/testrigor/package-lock.json
 
 doc/install.lock
 /.asciidoctorconfig.adoc

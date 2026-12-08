@@ -1,0 +1,10 @@
+// The saved order belongs to this case; no unfiltered list navigation.
+open url stored value "orderUrl"
+check that page contains stored value from "customerName" and stop test if fails
+click exactly "Create shipment"
+check that url contains "/expedition/shipment.php" and stop test if fails
+click exactly "Create shipment"
+check that url contains "/expedition/card.php" and stop test if fails
+check that page contains stored value from "e2eProductRef" and stop test if fails
+check that page contains "Qty ordered" and stop test if fails
+check that page contains "Qty to ship" and stop test if fails

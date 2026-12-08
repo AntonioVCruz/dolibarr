@@ -1,0 +1,32 @@
+labels:
+  - dolibarr-extended-regression
+  - dolibarr-partial-shipment
+customSteps: |
+  save value "10" as "orderQuantity"
+  save value "12.50" as "unitPrice"
+  save value "0%" as "salesTaxOption"
+  save value "0" as "lineDiscount"
+  create Dolibarr journey order
+  open Dolibarr journey shipment form
+  // Creation columns: description, ordered, already shipped, quantity to ship, warehouse.
+  check that table at row containing stored value "e2eProductRef" and second column is equal as a number to "10" and stop test if fails
+  save value "6" as "shipmentQuantity"
+  save Dolibarr journey shipment
+  save string with parameters "${shipmentUrl}" as "firstShipmentUrl"
+  open Dolibarr journey shipment form
+  grab value from table at row containing stored value "e2eProductRef" and third column and save it as "otherShipmentQuantity"
+  extract value by regex "^[0-9]+(?:[.][0-9]+)?" from stored value "otherShipmentQuantity" and save it as "otherShipmentNumber"
+  check that stored value "otherShipmentNumber" itself is equal as a number to "6" and stop test if fails
+  check that input in the context of table at row containing stored value "e2eProductRef" and fourth column has value "4.00" and stop test if fails
+  reload
+  check that table at row containing stored value "e2eProductRef" and third column is equal as a number to "6" and stop test if fails
+  check that input in the context of table at row containing stored value "e2eProductRef" and fourth column has value "4.00" and stop test if fails
+  save value "4" as "shipmentQuantity"
+  save Dolibarr journey shipment
+  grab value from table at row containing stored value "e2eProductRef" and third column and save it as "otherShipmentQuantity"
+  extract value by regex "^[0-9]+(?:[.][0-9]+)?" from stored value "otherShipmentQuantity" and save it as "otherShipmentNumber"
+  check that stored value "otherShipmentNumber" itself is equal as a number to "6" and stop test if fails
+  open url stored value "firstShipmentUrl"
+  reload
+  check that page contains "Validated" and stop test if fails
+  check that table at row containing stored value "e2eProductRef" and fourth column is equal as a number to "6" and stop test if fails

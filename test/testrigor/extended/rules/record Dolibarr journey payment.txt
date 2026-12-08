@@ -1,0 +1,17 @@
+// Input: paymentAmount. Each customer has exactly one invoice in the restored baseline.
+open url stored value "invoiceUrl"
+check that page contains stored value from "customerName" and stop test if fails
+click "Enter payment"
+check that url contains "/compta/paiement.php" and stop test if fails
+click "Now" to the right of "Date"
+select "Bank transfer" from "Payment method"
+select stored value "e2eBankAccountOption" from "Account to credit"
+enter stored value "paymentAmount" into input below "Payment amount"
+check that checkbox "Classify automatically all standard, down payment or replacement invoices as" is checked and stop test if fails
+click button "Pay"
+click "Yes"
+open url stored value "invoiceUrl"
+reload
+check that url is equal to stored value "invoiceUrl" and stop test if fails
+check that page contains stored value from "customerName" and stop test if fails
+grab value from table at last row containing "Bank transfer" and first column and save it as "lastPaymentReference"
