@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 AntonioVCruz <54753874+AntonioVCruz@users.noreply.github.com>
 set -euo pipefail
 umask 077
 case "${1:-install}" in

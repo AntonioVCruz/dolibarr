@@ -1,5 +1,5 @@
 ---
-name: Browser E2E (manual)
+name: Browser E2E (manual, skips if unconfigured)
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ env:
   DOLI_E2E_CASE_NAMES: >-
     ["TC-01 Customer rename persists and deleted customer leaves the list",
      "TC-02 Sales order line quantity persists after reopening"]
-  # Recorded suite profile, configured by its owner; this workflow does not replace settings.
+  # Required owner configuration, not observed settings; this workflow does not read or replace them.
   DOLI_E2E_SUITE_PROFILE: >-
     {"screenWidth":1280,"screenHeight":1024,"specificationLanguage":"ENGLISH",
      "browserLanguage":"en_US","parsingMode":"STRICT_WITH_AI_FALLBACK",
@@ -53,7 +53,7 @@ jobs:
                   return "refs/heads/develop"
               if re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", value):
                   return "refs/tags/" + value
-              known = {"40600bd4e9503559493d4f372cbe19b702f60e90", *approved.split()}
+              known = set(approved.split())
               if re.fullmatch(r"[0-9a-f]{40}", value) and value in known:
                   return value
               raise ValueError("Unsupported application ref; PR refs and unapproved SHAs are forbidden")
@@ -168,7 +168,7 @@ jobs:
             "$RUNNER_TEMP/dolibarr-e2e-cases" >> "$GITHUB_ENV"
           mkdir -- "$RUNNER_TEMP/testrigor-tools"
           cp harness/test/testrigor/package{,-lock}.json "$RUNNER_TEMP/testrigor-tools/"
-          npm ci --prefix "$RUNNER_TEMP/testrigor-tools" --ignore-scripts --no-audit --no-fund
+          npm ci --prefix "$RUNNER_TEMP/testrigor-tools" --engine-strict --ignore-scripts --no-audit --no-fund
 
       - name: Install Dolibarr from the selected source
         working-directory: app
@@ -240,8 +240,8 @@ jobs:
                 '--prefix', tools], {encoding: 'utf8'})),
               suite_id: process.env.TESTRIGOR_SUITE_ID, target: process.env.DOLI_E2E_URL,
               branch: process.env.DOLI_E2E_BRANCH,
-              expected_suite_profile: JSON.parse(process.env.DOLI_E2E_SUITE_PROFILE),
-              suite_profile_verification: 'Owner configuration; no settings override',
+              required_suite_profile_unverified: JSON.parse(process.env.DOLI_E2E_SUITE_PROFILE),
+              suite_profile_verification: 'NOT VERIFIED: owner must confirm actual settings; workflow does not read or replace them',
               cases: selected.map(c => ({name: c.description, uuid: c.testCaseUuid,
                 steps_sha256: hash(c.customSteps), labels: c.labels, expected_executions: 1})),
               rules: rules.map(r => ({name: r.name, steps_sha256: hash(r.steps), labels: r.labels})),

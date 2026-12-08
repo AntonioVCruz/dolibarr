@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 AntonioVCruz <54753874+AntonioVCruz@users.noreply.github.com>
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -31,27 +32,25 @@ for name in ("configuration_ready", "report_errors", "trusted_app_ref", "task_id
     module = ast.Module(body=definitions, type_ignores=[])
     exec(compile(module, str(sys.argv[1]), "exec"), namespace)
 
-# Real native-CLI 3.0.0 report from FBzMngT4Aw3FNTvbA, 2026-12-07.
-# Original bytes contain only public run identities and a loopback URL; no credentials.
-# SHA-256 of the original report:  6b68dea0561a77862294baf38fd6e29733df868d135dad768e1cd6171a943ef9
-REAL_REPORT = r"""<?xml version="1.0" encoding="UTF-8"?>
+# Synthetic identities in the native-CLI 3.0.0 JUnit structure; no live account or run.
+REPORT_FIXTURE = r"""<?xml version="1.0" encoding="UTF-8"?>
 <testsuites name="tR Report" tests="2" time="126">
   <testsuite name="Dolibarr" failures="0" tests="2" time="126" id="0">
-    <testcase name="Test Case UUID=8471d537-7fcb-444b-9dfa-8375d2ef0683" status="success" time="100" classname="com.testrigor">
+    <testcase name="Test Case UUID=11111111-1111-4111-8111-111111111111" status="success" time="100" classname="com.testrigor">
       <properties>
-        <properties name="testCaseUuid" value="8471d537-7fcb-444b-9dfa-8375d2ef0683"/>
+        <properties name="testCaseUuid" value="11111111-1111-4111-8111-111111111111"/>
       </properties>
     </testcase>
-    <testcase name="Test Case UUID=b8685df5-f271-4f9c-84c4-6d0ab9093d60" status="success" time="26" classname="com.testrigor">
+    <testcase name="Test Case UUID=22222222-2222-4222-8222-222222222222" status="success" time="26" classname="com.testrigor">
       <properties>
-        <properties name="testCaseUuid" value="b8685df5-f271-4f9c-84c4-6d0ab9093d60"/>
+        <properties name="testCaseUuid" value="22222222-2222-4222-8222-222222222222"/>
       </properties>
     </testcase>
     <properties>
-      <properties name="testSuiteId" value="s9NqmyrhLPysZsYkF"/>
-      <properties name="taskId" value="FBzMngT4Aw3FNTvbA"/>
-      <properties name="branchName" value="e2e/testrigor-customer-orders"/>
-      <properties name="commit" value="40600bd4e9503559493d4f372cbe19b702f60e90"/>
+      <properties name="testSuiteId" value="FixtureSuite123"/>
+      <properties name="taskId" value="FixtureTask123"/>
+      <properties name="branchName" value="fixture/browser-e2e"/>
+      <properties name="commit" value="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"/>
       <properties name="siteUrl" value="http://127.0.0.1.sslip.io:18084/"/>
     </properties>
   </testsuite>
@@ -60,7 +59,7 @@ REAL_REPORT = r"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def passing_report():
-    return ET.fromstring(REAL_REPORT)
+    return ET.fromstring(REPORT_FIXTURE)
 
 
 names = ["order", "customer"]
@@ -161,25 +160,23 @@ class WorkflowGates(unittest.TestCase):
         self.assertEqual(validate("develop", ""), "refs/heads/develop")
         for value in ("24.0", "24.0.4"):
             self.assertEqual(validate(value, ""), "refs/tags/" + value)
-        pinned = "40600bd4e9503559493d4f372cbe19b702f60e90"
-        self.assertEqual(validate(pinned, ""), pinned)
         approved = "a" * 40
         self.assertEqual(validate(approved, approved), approved)
+        self.assertEqual(validate(approved, "b" * 40 + " " + approved), approved)
         for value in ("refs/pull/1/head", "refs/heads/develop", "develop\n", " develop",
                       "24.0.4\n", "v24.0.4", "a" * 40, "../develop", "a\noutput=true"):
             with self.subTest(ref=value), self.assertRaises(ValueError):
                 validate(value, "")
 
     def test_status_and_task_identity(self):
-        # Actual root response observed 2026-12-08 with the native Node HTTP client.
-        # It describes root synchronization, a different run from the JUnit fixture above.
-        real_status = {"http": 200, "body": {"status": "Finished", "detailsUrl":
-            "https://app.testrigor.com/suites/s9NqmyrhLPysZsYkF/runs/SkMLv7R3dCujW7zPr"}}
-        observed = namespace["status_response"](real_status["http"], real_status["body"])
+        # REST response structure with synthetic suite and task identities.
+        fixture_status = {"http": 200, "body": {"status": "Finished", "detailsUrl":
+            "https://app.testrigor.com/suites/FixtureSuite123/runs/PreviousTask123"}}
+        observed = namespace["status_response"](fixture_status["http"], fixture_status["body"])
         self.assertEqual(observed["status"], 200)
         self.assertEqual(observed["status_text"], "Finished")
         self.assertTrue(namespace["terminal_status"](observed))
-        self.assertEqual(namespace["task_id"](observed, scope["testSuiteId"]), "SkMLv7R3dCujW7zPr")
+        self.assertEqual(namespace["task_id"](observed, scope["testSuiteId"]), "PreviousTask123")
         missing = namespace["status_response"](404, {})
         self.assertFalse(namespace["terminal_status"](missing))
         self.assertTrue(namespace["terminal_status"](missing, allow_missing=True))
@@ -210,6 +207,13 @@ class WorkflowGates(unittest.TestCase):
 unittest.main(argv=[sys.argv[0]], verbosity=2)
 PY_GATES
 	exit 0
+fi
+if [[ ${1:-install} == install ]]; then
+	if [[ ${DOCKER_BUILDKIT:-1} != 1 ]]; then
+		echo 'BuildKit is required to exclude local configuration and custom modules; unset DOCKER_BUILDKIT or set it to 1' >&2
+		exit 1
+	fi
+	export DOCKER_BUILDKIT=1
 fi
 project_name=${DOLI_E2E_PROJECT:-dolibarr-e2e-local}
 if [[ ! $project_name =~ ^dolibarr-e2e-[a-z0-9][a-z0-9-]*$ ]]; then

@@ -8,6 +8,7 @@ customSteps: |
   open url stored value "customerListUrl"
   check that page contains stored value from "renamedCustomer"
   click stored value "renamedCustomer"
+  check that url contains "/societe/card.php"
   check that page contains stored value from "renamedCustomer"
   check that page contains "Customer Code"
   click "Delete"

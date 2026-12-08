@@ -19,6 +19,13 @@ the browser case adds rendered form, rich-text entry, navigation and saved-input
 checks. Run sequentially; each case starts with its own generated customer and
 cleans up through the interface.
 
+Existing `test/hurl/gui` checks exercise HTTP-level GUI responses, and
+`test/hurl/api/thirdparties` and `test/hurl/api/commande` cover API workflows.
+`test/selenium/test_thirdparty.xml` also covers third-party browser interactions.
+These two cases add the specific rename and order-line persistence journeys
+through rendered forms; they complement existing coverage and require a
+testRigor account and dedicated suite.
+
 Before list assertions, each case opens a list URL filtered by its unique customer
 name or order reference. Deletion checks reopen that same filtered list and require
 the explicit "No record found" result. These checks also work when an empty list
@@ -30,7 +37,10 @@ digits and parentheses, so these filters need no additional query escaping.
 
 ## Local setup
 
-Requirements: Docker Compose v2 with `up --wait`, bash, OpenSSL, curl and Git.
+Requirements: Docker Compose v2 with `up --wait`, Docker BuildKit, bash, OpenSSL,
+curl and Git. The installer requires BuildKit and rejects `DOCKER_BUILDKIT=0`
+before creating credentials or calling Docker. For direct Compose builds, keep
+`DOCKER_BUILDKIT=1`; legacy builders do not honor the per-Dockerfile exclusions.
 On Windows use Git Bash or WSL with access to the Docker daemon and a forward-slash
 absolute path to the private env file.
 
@@ -51,7 +61,8 @@ synthetic-data environment only; the URL serves HTTP.
 No database port is published. The database uses an internal network; the web
 container also has a bridge network for the loopback port. Mail is disabled.
 Use synthetic data only. Existing host Dolibarr configuration and custom
-modules are excluded from the image build.
+modules are excluded from the image build by `Dockerfile.dockerignore` when
+using the required BuildKit builder.
 
 The test profile uses Dolibarr's `MAIN_BUTTON_SHOW_FULL_TITLE=1` preference so
 order actions have visible labels. Provisioning keeps installer parameters and
@@ -95,10 +106,11 @@ this environment does not mount a live editable source tree.
 
 Use a dedicated testRigor desktop Chrome suite in English with one node and
 automatic retries/retests disabled. Each case needs a fresh browser session.
-The verified client is `@testrigor/testrigor-cli` 3.0.0 with Node 22.15.0.
+The pinned client is `@testrigor/testrigor-cli` 3.0.0. Its supported Node range
+is `^22.12.0 || >=24.0.0`; Node 22.0-22.11 and 23.x are unsupported.
 `package.json` and `package-lock.json` pin its dependency graph and integrity
 hashes. Copy both into a private tooling directory and run
-`npm ci --ignore-scripts --no-audit --no-fund` there. Installation scripts stay
+`npm ci --engine-strict --ignore-scripts --no-audit --no-fund` there. Installation scripts stay
 disabled; the native CLI entry point and local parser work without them.
 Review lockfile changes before updating the CLI. The case-binding code uses
 the pinned CLI's internal parser and must be checked again on every upgrade.
@@ -144,10 +156,9 @@ bash test/testrigor/scripts/install-dolibarr.sh check-gates
 If Windows exposes Python 3 as `python`, prefix the command with `PYTHON=python`.
 
 This command extracts only the six validator function definitions from the actual
-workflow. Its positive JUnit fixture is the original native-CLI report from
-`FBzMngT4Aw3FNTvbA`, containing public identities and a loopback URL, with its
-original SHA-256 recorded in the fixture. Negative reports mutate that real structure.
-The status fixture records an actual REST response observed on 2026-12-08;
+workflow. Its positive JUnit and status fixtures preserve the native-CLI and REST
+response structures with synthetic suite, case, branch, commit and task identities.
+Negative reports mutate that structure. Fixtures are not evidence of a live run;
 the numeric run state comes from the HTTP status, while JSON status is text.
 A missing named branch (HTTP 404) is allowed only after the root status is idle. It checks valid inputs and rejects malformed configuration, missing or
 nonzero CLI exits, missing/malformed reports, failed/skipped/extra/missing/duplicate
@@ -156,7 +167,7 @@ application ref policy, task-URL parsing and terminal/busy status checks. An opt
 argument selects a workflow copy for checking intentional gate mutations.
 
 `.github/workflows/e2e-tests.yml` runs only by manual dispatch. It is advisory
-until maintainers choose to make it required. Hosted execution is unverified.
+until maintainers choose to make it required.
 The configuration job reads no checkout and exposes only a readiness boolean;
 missing configuration skips the E2E job and writes **NOT EXECUTED** to the job
 summary. This successful skip is not a passing browser test. Ref policy runs
@@ -165,9 +176,12 @@ the configuration job, and the E2E job requires all three jobs to succeed.
 
 Before enabling it, choose a suite owner and token holder, reserve a dedicated CI
 suite, and import the two cases and rule through an approved root synchronization.
-Configure the suite as described above; its non-secret execution profile is
-versioned in the workflow. Disable automatic whole-test retries/retests in the UI.
-The workflow does not replace suite settings or saved cases/rules.
+Configure the suite as described above; its required non-secret execution profile
+is versioned in the workflow. Disable automatic whole-test retries/retests in the UI.
+The manifest's `required_suite_profile_unverified` field records requirements,
+not observed settings. The workflow does not read or replace suite settings or
+saved cases/rules. The owner must confirm actual settings separately before
+execution; a manifest or passing run does not prove settings were checked.
 
 Configure repository secret `TESTRIGOR_CI_TOKEN` and variables
 `TESTRIGOR_SUITE_ID` and `TESTRIGOR_CASE_UUIDS`. The latter maps the two stable
@@ -182,7 +196,6 @@ case names to their saved UUIDs, obtained from the suite UI or a private export:
 
 The workflow supplies these identities in temporary copies of the case files and
 selects those UUIDs explicitly. The repository cases stay portable between suites.
-This binding is locally parsed; its hosted behavior still needs verification.
 The CI token is mapped to `TESTRIGOR_API_KEY` only in the credential gate,
 browser run and redacted diagnostics steps. CI uses REST status and JUnit, so a
 suite CI token is sufficient; it does not require MCP access.
@@ -193,9 +206,9 @@ with this harness overlaid, and records both source and harness revisions.
 Only `develop`, numeric release tags (`major.minor` or `major.minor.patch`),
 and approved lowercase full commit SHAs are accepted. Branch and tag names are
 expanded to canonical refs. PR refs and arbitrary SHAs are unsupported.
-The historically verified SHA `40600bd4e9503559493d4f372cbe19b702f60e90` is
-approved in the workflow. A trusted owner may approve additional audited SHAs
-in the optional space-separated repository variable `TESTRIGOR_TRUSTED_APP_SHAS`.
+A trusted owner must approve each audited commit SHA in the optional
+space-separated repository variable `TESTRIGOR_TRUSTED_APP_SHAS`; the workflow
+contains no built-in approved SHA.
 Review application source before approving a SHA. Dispatch only trusted harness
 revisions and application code: provisioning executes the selected source,
 and rendered content is exercised through an authenticated testRigor run.
@@ -203,8 +216,7 @@ The job limit is 35 minutes. Logs and JUnit artifacts have unique run/attempt
 names and seven-day retention. Flow warnings remain in the linked service run;
 inspect them before claiming a reliability streak.
 The manifest includes the resolved `npm ls --all --json` dependency tree and
-hashes of the package manifest and lockfile. Hosted confirmation of these
-artifacts and the report/status gate remains pending.
+hashes of the package manifest and lockfile.
 
 Concurrency serializes this repository's jobs by suite ID without cancelling an
 active job. It is not a global suite lock; coordinate manual and other-repository
@@ -216,39 +228,14 @@ The person enabling the workflow owns failure triage and credential rotation.
 Rotate by replacing the CI secret; removing it or the suite variable makes the
 gate skip execution. The workflow can be removed independently of the case files.
 
-## Verified development scope
+## Maintenance and limitations
 
-The two-case set passed three consecutive native-CLI runs on Dolibarr source
-`40600bd4e9503559493d4f372cbe19b702f60e90`, using the isolated port-18084
-profile, CLI 3.0.0, Node 22.15.0 and the standard localhost tunnel:
-
-- [First full pass](https://app.testrigor.com/test-suites/s9NqmyrhLPysZsYkF/runs/FBzMngT4Aw3FNTvbA)
-- [Second full pass](https://app.testrigor.com/test-suites/s9NqmyrhLPysZsYkF/runs/Q8Q2HPpymmCLXM46g)
-- [Third full pass](https://app.testrigor.com/test-suites/s9NqmyrhLPysZsYkF/runs/YHp3zhfqc5QuWXroS)
-
-Each had CLI exit 0, matching JUnit and remote case/flow identities, no warning
-steps, and zero synthetic customers/orders after cleanup.
-Those runs used earlier installer, README and test-case revisions. The current
-cases add filtered list assertions; the installer adds offline gate fixtures,
-and the workflow and dependency setup have since changed. Historical passes
-do not verify these changes; the revised case/rule verification is recorded below.
-[Root synchronization](https://app.testrigor.com/test-suites/s9NqmyrhLPysZsYkF/runs/SkMLv7R3dCujW7zPr)
-also passed; saved bodies and labels matched, with saved settings/test data
-unchanged and no saved runtime credentials. The saved suite still contains those
-earlier case bodies; these revised cases have not been synchronized.
-
-The revised cases and shared rule passed a
-[full native-CLI verification](https://app.testrigor.com/test-suites/s9NqmyrhLPysZsYkF/runs/gEZETeDQ2Bcr9KLLN)
-on 2026-12-08 against the same pinned application source. Both cases ran with
-105 seeded customers and a list limit of 15. CLI exit was zero; JUnit and remote
-case UUIDs matched; each case had one passed flow with no warning steps. Cleanup
-removed the seeded records and left zero customers and orders. Strict remote
-syntax validation also passed. An earlier attempt found the empty-list column
-locator defect that the filtered-URL checks correct.
-
-This covers the pinned development source and English administrator flows.
-Hosted CI, the newer default branch and release compatibility remain unverified
-at the time this verification snapshot was prepared.
+Record validation results, exact input identities and run links with the proposed
+change or in its review evidence. Re-run affected checks after changing cases,
+fixtures, dependencies or the workflow; an earlier result does not verify new inputs.
+Browser coverage is limited to these English administrator journeys. Syntax,
+installation and skipped workflows do not establish a browser pass, reliability,
+release compatibility or synchronization of authoritative saved suite bodies.
 
 Base images are digest-pinned, but packages installed with apt are not individually
 pinned. Generated administrator and database passwords remain in the disposable
@@ -260,5 +247,4 @@ suite ownership, credential custody, vendor links and maintenance. The lockfile
 and package manifest and the narrow `.gitignore` exception expand this contribution to thirteen files. Agree on a
 permitted PR classification or packaging with maintainers before submission;
 do not bypass the contribution file-count policy. Recheck the target branch's
-current policies and checks after any base alignment. The current checkout and
-historical browser evidence remain bound to the pinned source SHA above.
+current policies and checks after any base alignment.
