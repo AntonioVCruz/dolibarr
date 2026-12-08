@@ -9,6 +9,8 @@ import re
 import socket
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
@@ -48,10 +50,19 @@ class Suite:
             payload['id'] = self.index
         request = urllib.request.Request('https://api2.testrigor.com/api/v1/mcp',
                                          json.dumps(payload).encode(), self.headers)
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-            if response.headers.get('mcp-session-id'):
-                self.headers['mcp-session-id'] = response.headers['mcp-session-id']
-            body = response.read().decode()
+        for attempt in range(6):
+            try:
+                with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+                    if response.headers.get('mcp-session-id'):
+                        self.headers['mcp-session-id'] = response.headers['mcp-session-id']
+                    body = response.read().decode()
+                break
+            except urllib.error.HTTPError as error:
+                if error.code not in (429, 502, 503, 504) or attempt == 5:
+                    raise
+                # All permitted operations are read-only, including tools/call.
+                delay = error.headers.get('Retry-After', '')
+                time.sleep(min(30, int(delay)) if delay.isdigit() else min(30, 5 * (attempt + 1)))
         if notification:
             return None
         messages = [json.loads(body)] if body.lstrip().startswith('{') else [
@@ -124,6 +135,22 @@ def verify_report(xml, case_id, suite, task, code, single_branch=None, target=No
         return False
 
 
+def case_rule_names(steps, rules):
+    """Names which testRigor may add as labels after executing nested rules."""
+    definitions = {r['name']: r['steps'] for r in rules}
+    found = set()
+
+    def visit(body):
+        for line in body.splitlines():
+            name = line.strip()
+            if name in definitions and name not in found:
+                found.add(name)
+                visit(definitions[name])
+
+    visit(steps)
+    return found
+
+
 def saved_scope(client, cases, rules, identities):
     actual = client.rows('list_test_cases', 'test_cases')
     saved_rules = client.rows('list_rules', 'rules')
@@ -135,14 +162,18 @@ def saved_scope(client, cases, rules, identities):
     for case in cases:
         saved = next(c for c in actual if c['description'] == case['description'])
         detail = client.call('get_test_case', testCaseUuid=saved['uuid'])
+        authored_labels = set(case['labels'])
+        allowed_labels = authored_labels | case_rule_names(case['customSteps'], rules)
+        actual_labels = set(saved.get('labels', []))
         if (saved['uuid'] != identities[case['description']] or saved.get('disabled')
                 or norm(detail['custom_steps']) != norm(case['customSteps'])
-                or not set(case['labels']) <= set(saved.get('labels', []))
+                or not authored_labels <= actual_labels <= allowed_labels
                 or any(detail.get(k) for k in ('dataset_id', 'dataset_name'))):
             raise RuntimeError('Saved case body, identity or bindings differ: ' + case['description'])
         record['cases'].append({'name': case['description'], 'uuid': saved['uuid'],
                                 'steps_sha256': digest(norm(detail['custom_steps'])),
-                                'labels': saved.get('labels', [])})
+                                'authored_labels': sorted(authored_labels),
+                                'allowed_rule_labels': sorted(allowed_labels - authored_labels)})
     for rule in rules:
         saved = next(r for r in saved_rules if r['name'] == rule['name'])
         if (norm(saved['steps']) != norm(rule['steps'])

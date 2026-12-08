@@ -65,6 +65,41 @@ class ReportGate(unittest.TestCase):
         self.assertTrue(expanded.verify_report(xml, 'case', 'suite', 'task', 0, target='http://local/'))
         self.assertFalse(expanded.verify_report(xml, 'case', 'suite', 'task', 0, target='http://other/'))
 
+    def test_generated_rule_labels(self):
+        cases = [{'description': 'case', 'customSteps': 'outer', 'labels': ['authored']}]
+        rules = [{'name': 'outer', 'steps': 'inner'}, {'name': 'inner', 'steps': 'click "Save"'}]
+
+        class Client:
+            labels = ['authored']
+
+            def rows(self, name, key):
+                if key == 'rules':
+                    return rules
+                return [{'description': 'case', 'uuid': 'uuid', 'labels': self.labels}]
+
+            def call(self, name, **kwargs):
+                return {'custom_steps': 'outer'}
+
+        client = Client()
+        before = expanded.saved_scope(client, cases, rules, {'case': 'uuid'})
+        client.labels = ['authored', 'inner', 'outer']
+        self.assertEqual(before, expanded.saved_scope(client, cases, rules, {'case': 'uuid'}))
+        client.labels.append('unrelated')
+        with self.assertRaises(RuntimeError):
+            expanded.saved_scope(client, cases, rules, {'case': 'uuid'})
+
+    def test_missing_authored_label(self):
+        class Client:
+            def rows(self, name, key):
+                return [] if key == 'rules' else [{'description': 'case', 'uuid': 'uuid', 'labels': []}]
+
+            def call(self, name, **kwargs):
+                return {'custom_steps': 'click "Save"'}
+
+        case = {'description': 'case', 'customSteps': 'click "Save"', 'labels': ['authored']}
+        with self.assertRaises(RuntimeError):
+            expanded.saved_scope(Client(), [case], [], {'case': 'uuid'})
+
 
 if __name__ == '__main__':
     unittest.main()

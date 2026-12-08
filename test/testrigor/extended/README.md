@@ -185,6 +185,9 @@ regressions and the three guides) and eight reusable rules. Synchronize and
 verify that scope before using the saved-only runner. The runner checks saved
 bodies, labels, enabled state, dataset bindings and UUIDs against the checked-out
 files before and after execution; it does not upload definitions or settings.
+testRigor adds rule-name labels after saved execution. The verifier accepts only
+those derived from that case's actual nested rule calls and rejects unrelated
+extra labels; authored labels must remain present.
 
 `scripts/expanded-fixtures.php` prepares this profile through native Dolibarr
 methods after a fresh installation. Invoke it inside the disposable container
