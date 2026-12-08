@@ -260,7 +260,8 @@ def main():
             raise RuntimeError('Baseline is not clean; no browser started')
         return state
 
-    manifest = {'suite': suite, 'target': target, 'saved_only': True, 'branch': None,
+    manifest = {'suite': suite, 'target': target, 'saved_only': True, 'supplied_branch': None,
+                'execution_branch_strategy': 'CLI native single-test-execution-<UUID>',
                 'harness_sha': command(['git', 'rev-parse', 'HEAD']),
                 'htdocs_tree': command(['git', 'rev-parse', 'HEAD:htdocs']),
                 'image': image, 'cli_version': command(['node', str(args.cli), '--version']),
