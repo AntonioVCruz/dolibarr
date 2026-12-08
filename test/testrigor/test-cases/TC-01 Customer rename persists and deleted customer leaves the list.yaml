@@ -1,0 +1,18 @@
+customSteps: |
+  create unique Dolibarr customer
+  click "Modify"
+  save string with parameters "${customerName}-renamed" as "renamedCustomer"
+  enter stored value "renamedCustomer" into "Third-party name"
+  click button "Save"
+  save string with parameters "${applicationOrigin}/societe/list.php?type=c&search_nom=${renamedCustomer}" as "customerListUrl"
+  open url stored value "customerListUrl"
+  check that page contains stored value from "renamedCustomer"
+  click stored value "renamedCustomer"
+  check that page contains stored value from "renamedCustomer"
+  check that page contains "Customer Code"
+  click "Delete"
+  click "Yes"
+  open url stored value "customerListUrl"
+  check that page contains "No record found"
+labels:
+  - dolibarr-customer-smoke
