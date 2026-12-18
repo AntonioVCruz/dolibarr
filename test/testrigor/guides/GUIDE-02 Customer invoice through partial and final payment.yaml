@@ -1,0 +1,46 @@
+labels:
+  - dolibarr-guide
+  - dolibarr-guide-collection
+customSteps: |
+  create unique Dolibarr customer
+  click "Billing | Payment"
+  click "Customer invoices"
+  click "New invoice"
+  select stored value "customerName" from "Customer"
+  click "Now" to the right of "Invoice date"
+  click button "Create draft"
+  grab url and save it as "invoiceUrl"
+  select "Service" from "Type"
+  save string with parameters "DOLI-E2E collection ${customerSuffix}" as "lineDescription"
+  click button "Source"
+  type tab
+  type stored value "lineDescription"
+  click button "Source"
+  select "0%" from dropdown below "Sales tax"
+  click "net unit price input in the U.P. (net) column of the line editor" using ai
+  type ctrl+a
+  type "100.00"
+  type tab
+  enter "1" into input below "Qty"
+  click button "Add"
+  check that page contains stored value from "lineDescription" and stop test if fails
+  check that page contains "100.00" to the right of "Amount (inc. tax)" and stop test if fails
+  click exactly "Validate"
+  click "Yes"
+  open url stored value "invoiceUrl"
+  check that page contains "Not paid" and stop test if fails
+  save value "40.00" as "paymentAmount"
+  record Dolibarr journey payment
+  save string with parameters "${lastPaymentReference}" as "firstPaymentReference"
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "60.00" and stop test if fails
+  check that page contains "Started" and stop test if fails
+  save value "60.00" as "paymentAmount"
+  record Dolibarr journey payment
+  save string with parameters "${lastPaymentReference}" as "secondPaymentReference"
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "0.00" and stop test if fails
+  check that text exactly "Paid" is visible and stop test if fails
+  reload
+  check that page contains stored value from "lineDescription" and stop test if fails
+  check that text exactly "Paid" is visible and stop test if fails
+  check that table at row containing stored value "firstPaymentReference" and last column is equal as a number to "40" and stop test if fails
+  check that table at row containing stored value "secondPaymentReference" and last column is equal as a number to "60" and stop test if fails

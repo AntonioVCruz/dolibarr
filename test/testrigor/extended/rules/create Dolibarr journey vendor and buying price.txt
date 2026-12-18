@@ -1,0 +1,22 @@
+// Reuse the customer rule's login and unique third party, then enable its vendor role.
+create unique Dolibarr customer
+click "Modify"
+click checkbox "Vendor"
+click button "Save"
+reload
+check that page contains "Vendor Code" and stop test if fails
+save string with parameters "${applicationOrigin}/product/card.php?id=${e2eProductId}" as "productCardUrl"
+open url stored value "productCardUrl"
+check that page contains stored value from "e2eProductRef" and stop test if fails
+click "Buying prices"
+click "Add buying price"
+select stored value "customerName" from "Vendor"
+save string with parameters "DOLI-E2E-SKU-${customerSuffix}" as "vendorProductReference"
+enter stored value "vendorProductReference" into "Vendor SKU"
+enter "1" into "Min. purchase quantity"
+select "0%" from "Tax Rate (for this vendor/product)"
+enter "12.50" into "Price quantity min."
+click button "Save"
+reload
+check that page contains stored value from "customerName" and stop test if fails
+check that page contains stored value from "vendorProductReference" and stop test if fails

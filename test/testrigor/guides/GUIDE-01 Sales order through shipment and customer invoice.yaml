@@ -1,0 +1,24 @@
+labels:
+  - dolibarr-guide
+  - dolibarr-guide-sales
+customSteps: |
+  save value "10" as "orderQuantity"
+  save value "12.50" as "unitPrice"
+  save value "0%" as "salesTaxOption"
+  save value "0" as "lineDiscount"
+  create Dolibarr journey order
+  open Dolibarr journey shipment form
+  save value "10" as "shipmentQuantity"
+  save Dolibarr journey shipment
+  create Dolibarr journey invoice from order
+  check that table at row containing stored value "e2eProductRef" and fourth column is equal as a number to "10" and stop test if fails
+  check that page contains "125.00" to the right of "Amount (excl. tax)" and stop test if fails
+  validate Dolibarr journey invoice
+  check that table at row containing "Remaining unpaid" and last column is equal as a number to "125.00" and stop test if fails
+  check that page contains "125.00" to the right of "Amount (inc. tax)" and stop test if fails
+  open url stored value "orderUrl"
+  check that page contains stored value from "customerName" and stop test if fails
+  check that page contains stored value from "e2eProductRef" and stop test if fails
+  open url stored value "shipmentUrl"
+  check that page contains "Validated" and stop test if fails
+  check that table at row containing stored value "e2eProductRef" and fourth column is equal as a number to "10" and stop test if fails

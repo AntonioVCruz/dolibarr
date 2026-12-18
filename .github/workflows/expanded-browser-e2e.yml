@@ -1,0 +1,126 @@
+---
+name: Expanded browser E2E (manual, saved suite)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dolibarr-testrigor-${{ vars.TESTRIGOR_SUITE_ID || 'unconfigured' }}
+  cancel-in-progress: false
+
+jobs:
+  configuration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check opt-in configuration
+        id: check
+        env:
+          TESTRIGOR_API_KEY: ${{ secrets.TESTRIGOR_CI_TOKEN }}
+          TESTRIGOR_SUITE_ID: ${{ vars.TESTRIGOR_SUITE_ID }}
+          TESTRIGOR_EXPANDED_CASE_UUIDS: ${{ vars.TESTRIGOR_EXPANDED_CASE_UUIDS }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import uuid
+
+          try:
+              ids = json.loads(os.environ['TESTRIGOR_EXPANDED_CASE_UUIDS'])
+              ready = (bool(os.environ['TESTRIGOR_API_KEY'].strip())
+                       and bool(re.fullmatch(r'[A-Za-z0-9]{8,64}', os.environ['TESTRIGOR_SUITE_ID']))
+                       and isinstance(ids, dict) and len(ids) == 8
+                       and len(set(ids.values())) == 8
+                       and all(str(uuid.UUID(v)) == v for v in ids.values()))
+          except (ValueError, TypeError, AttributeError):
+              ready = False
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('ready=' + str(ready).lower() + '\n')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
+              output.write('Expanded browser E2E: ' + ('configured; execution pending' if ready else
+                           '**NOT EXECUTED**: configure TESTRIGOR_CI_TOKEN, TESTRIGOR_SUITE_ID '
+                           'and TESTRIGOR_EXPANDED_CASE_UUIDS') + '\n')
+          PY
+
+  e2e:
+    needs: configuration
+    if: needs.configuration.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      DOLI_E2E_PROJECT: dolibarr-e2e-expanded-ci
+      DOLI_E2E_CONFIRM_RESET: dolibarr-e2e-expanded-ci
+      DOLI_E2E_PORT: '18082'
+      TESTRIGOR_SUITE_ID: ${{ vars.TESTRIGOR_SUITE_ID }}
+      TESTRIGOR_EXPANDED_CASE_UUIDS: ${{ vars.TESTRIGOR_EXPANDED_CASE_UUIDS }}
+    steps:
+      - name: Check out the application and harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the verified Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.15.0'
+
+      - name: Check report gates offline
+        run: python3 test/testrigor/scripts/test-expanded-gates.py
+
+      - name: Prepare private paths and pinned CLI
+        run: |
+          set -euo pipefail
+          printf 'DOLI_E2E_ENV_FILE=%s\n' "$RUNNER_TEMP/dolibarr-expanded.env" >> "$GITHUB_ENV"
+          mkdir -- "$RUNNER_TEMP/testrigor-tools"
+          cp test/testrigor/package{,-lock}.json "$RUNNER_TEMP/testrigor-tools/"
+          npm ci --prefix "$RUNNER_TEMP/testrigor-tools" --engine-strict --ignore-scripts --no-audit --no-fund
+
+      - name: Install the disposable application and expanded fixtures
+        run: |
+          set -euo pipefail
+          bash test/testrigor/scripts/install-dolibarr.sh install
+          docker exec -e DOLI_E2E_FIXTURE_URL=http://127.0.0.1.sslip.io:18082 \
+            "$DOLI_E2E_PROJECT-web-1" php /opt/e2e/expanded-fixtures.php setup
+          docker exec "$DOLI_E2E_PROJECT-web-1" chown -R www-data:www-data /var/www/documents
+
+      - name: Run eight authoritative saved cases with a reset between cases
+        env:
+          TESTRIGOR_API_KEY: ${{ secrets.TESTRIGOR_CI_TOKEN }}
+        run: |
+          python3 test/testrigor/scripts/run-expanded.py \
+            --cli "$RUNNER_TEMP/testrigor-tools/node_modules/@testrigor/testrigor-cli/bin/run" \
+            --output "$RUNNER_TEMP/dolibarr-expanded-results"
+
+      - name: Remove the owned deployment and private environment
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -f "${DOLI_E2E_ENV_FILE:-}" ]]; then
+            bash test/testrigor/scripts/install-dolibarr.sh reset
+            rm -- "$DOLI_E2E_ENV_FILE"
+          fi
+          # Covers interrupted CLI execution; these are runner-owned private directories.
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import shutil
+          root = pathlib.Path(os.environ['RUNNER_TEMP']).resolve()
+          for private in root.glob('dolibarr-expanded-private-*'):
+              if private.is_dir() and not private.is_symlink() and private.parent.resolve() == root:
+                  shutil.rmtree(private)
+          PY
+
+      - name: Upload redacted reports and identity evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dolibarr-expanded-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dolibarr-expanded-results
+          if-no-files-found: warn
+          retention-days: 7

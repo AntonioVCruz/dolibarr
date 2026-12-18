@@ -1,0 +1,47 @@
+services:
+  db:
+    image: mariadb:11.4@sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
+    environment:
+      MARIADB_DATABASE: dolibarr_e2e
+      MARIADB_USER: dolibarr_e2e
+      MARIADB_PASSWORD: ${DOLI_E2E_DB_PASSWORD:?Use install-dolibarr.sh}
+      MARIADB_ROOT_PASSWORD: ${DOLI_E2E_DB_ROOT_PASSWORD:?Use install-dolibarr.sh}
+    volumes:
+      - database:/var/lib/mysql
+    networks:
+      - backend
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+  web:
+    build:
+      context: ../../htdocs
+      dockerfile: ../test/testrigor/Dockerfile
+      args:
+        SOURCE_REVISION: ${DOLI_E2E_SOURCE_REVISION:?Use install-dolibarr.sh}
+    environment:
+      DOLI_E2E_DB_PASSWORD: ${DOLI_E2E_DB_PASSWORD}
+      DOLI_E2E_ADMIN_PASSWORD: ${DOLI_E2E_ADMIN_PASSWORD:?Use install-dolibarr.sh}
+      DOLI_E2E_URL: http://127.0.0.1.sslip.io:${DOLI_E2E_PORT:-18082}
+    ports:
+      - 127.0.0.1:${DOLI_E2E_PORT:-18082}:80
+    networks:
+      - backend
+      - frontend
+    volumes:
+      - documents:/var/www/documents
+      - configuration:/var/www/html/conf
+      - ./scripts:/opt/e2e:ro
+    depends_on:
+      db:
+        condition: service_healthy
+networks:
+  backend:
+    internal: true
+  frontend: {}
+volumes:
+  database:
+  documents:
+  configuration:

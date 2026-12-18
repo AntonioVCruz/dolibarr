@@ -1,0 +1,14 @@
+// Inputs: shipmentQuantity; the order-scoped creation form must already be open.
+enter stored value "shipmentQuantity" into table at row containing stored value "e2eProductRef" and fourth column
+select stored value "e2eWarehouseOption" from dropdown below "Warehouse"
+click button "Create"
+check that page contains stored value from "e2eProductRef" and stop test if fails
+grab url and save it as "shipmentUrl"
+click exactly "Validate"
+click "Yes"
+open url stored value "shipmentUrl"
+check that url is equal to stored value "shipmentUrl" and stop test if fails
+check that page contains "Validated" and stop test if fails
+check that page contains stored value from "customerName" and stop test if fails
+// Saved shipment columns: product, ordered, other shipments, shipped, warehouse.
+check that table at row containing stored value "e2eProductRef" and fourth column is equal as a number to stored value "shipmentQuantity" and stop test if fails

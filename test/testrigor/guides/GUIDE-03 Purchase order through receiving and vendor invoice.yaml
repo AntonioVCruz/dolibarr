@@ -1,0 +1,76 @@
+labels:
+  - dolibarr-guide
+  - dolibarr-guide-purchasing
+customSteps: |
+  create Dolibarr journey vendor and buying price
+  click "Commerce"
+  click "Purchase orders"
+  click "New order"
+  select stored value "customerName" from "Vendor"
+  generate from regex "[a-z0-9]{16}", and save as "purchaseSuffix"
+  save string with parameters "DOLI-E2E-PO-${purchaseSuffix}" as "purchaseReference"
+  click button "Create draft"
+  grab url and save it as "purchaseOrderUrl"
+  click "pencil edit icon immediately to the right of Ref. vendor" using ai
+  enter stored value "purchaseReference" into "Ref. vendor"
+  click button "Save"
+  open url stored value "purchaseOrderUrl"
+  check that page contains stored value from "purchaseReference" and stop test if fails
+  select stored value "e2eProductRef" from "Predefined products/services"
+  select "0%" from dropdown below "Sales tax"
+  click "net unit price input in the U.P. (net) column of the line editor" using ai
+  type ctrl+a
+  type "12.50"
+  type tab
+  enter "10" into input below "Qty"
+  enter "0" into input below "Disc."
+  click button "Add"
+  check that page contains stored value from "e2eProductRef" and stop test if fails
+  check that page contains "125.00" to the right of "Amount (excl. tax)" and stop test if fails
+  click "Validate and Approve"
+  click "Yes"
+  check that page does not contain "Dolibarr has detected a technical error" and stop test if fails
+  open url stored value "purchaseOrderUrl"
+  check that page contains "Approved" and stop test if fails
+  click "Make order"
+  click "Now" to the right of "Order date"
+  select "Email" from "Order method"
+  click button "Make order"
+  open url stored value "purchaseOrderUrl"
+  check that page contains "Ordered" and stop test if fails
+  click "Create reception"
+  check that url contains "/fourn/commande/dispatch.php" and stop test if fails
+  select stored value "e2eWarehouseOption" from dropdown below "Warehouse"
+  click button "Create reception"
+  check that url contains "/reception/card.php" and stop test if fails
+  check that page contains stored value from "e2eProductRef" and stop test if fails
+  enter "10" into table at row containing stored value "e2eProductRef" and fifth column
+  select stored value "e2eWarehouseOption" from dropdown below "Warehouse"
+  click button "Create"
+  grab url and save it as "receptionUrl"
+  click exactly "Validate"
+  click "Yes"
+  open url stored value "receptionUrl"
+  check that url is equal to stored value "receptionUrl" and stop test if fails
+  check that page contains "Validated" and stop test if fails
+  check that page contains stored value from "e2eProductRef" and stop test if fails
+  // Reception columns: product, comment, ordered, other receptions, received, warehouse.
+  check that table at row containing stored value "e2eProductRef" and fifth column is equal as a number to "10" and stop test if fails
+  open url stored value "purchaseOrderUrl"
+  check that page contains stored value from "purchaseReference" and stop test if fails
+  click "Create invoice"
+  save string with parameters "DOLI-E2E-BILL-${purchaseSuffix}" as "supplierInvoiceReference"
+  enter stored value "supplierInvoiceReference" into "Supplier invoice ref"
+  click "Now" to the right of "Invoice date"
+  click button "Create draft"
+  grab url and save it as "supplierInvoiceUrl"
+  check that page contains stored value from "e2eProductRef" and stop test if fails
+  check that table at row containing stored value "e2eProductRef" and fifth column is equal as a number to "10" and stop test if fails
+  check that page contains "125.00" to the right of "Amount (excl. tax)" and stop test if fails
+  click exactly "Validate"
+  click "Yes"
+  open url stored value "supplierInvoiceUrl"
+  check that url is equal to stored value "supplierInvoiceUrl" and stop test if fails
+  check that page contains "Not paid" and stop test if fails
+  check that page contains stored value from "supplierInvoiceReference" and stop test if fails
+  check that page contains "125.00" to the right of "Amount (inc. tax)" and stop test if fails
